@@ -404,19 +404,25 @@ export function readPresetDefinition(id: string, dir: string): PresetDefinition 
   }
 }
 
-const OPTIONAL_ORCHESTRATION_PACKAGES = new Set([
-  '@deepseek-ai/dsh-workflow-ptc',
-  '@deepseek-ai/dsh-tool-workflow',
-  '@deepseek-ai/dsh-tool-ralph',
-])
+/** A bare npm package specifier (scoped or unscoped); local file URLs, paths and cordis:* groups are not packages. */
+const HOST_PACKAGE_SPECIFIER = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/
 
-/** Keep optional orchestration on hosts that provide it and omit it after upstream removal. */
+/**
+ * Omit every preset row whose host package this DSH build cannot supply.
+ *
+ * A missing optional row must not fail the whole preset mount: DSH 0.4.0-rc.2
+ * does not ship @deepseek-ai/dsh-tool-cua (added in 0.4.1-alpha.1), so a
+ * hardcoded allowlist that omitted only workflow/ralph left the tool-cua row
+ * in place and every liangshen session failed with `tool-cua: never started`.
+ * Any bare package specifier is checked against `available`; local modules
+ * (resolved to file: URLs) and cordis groups pass through untouched.
+ */
 export function omitUnavailablePresetRows(
   rows: PresetDefinition['plugins'],
   available: (specifier: string) => boolean,
 ): PresetDefinition['plugins'] {
   return rows.flatMap((row) => {
-    if (typeof row.name === 'string' && OPTIONAL_ORCHESTRATION_PACKAGES.has(row.name) && !available(row.name)) return []
+    if (typeof row.name === 'string' && HOST_PACKAGE_SPECIFIER.test(row.name) && !available(row.name)) return []
     if (!Array.isArray(row.config)) return [row]
     return [{ ...row, config: omitUnavailablePresetRows(row.config as PresetDefinition['plugins'], available) }]
   })

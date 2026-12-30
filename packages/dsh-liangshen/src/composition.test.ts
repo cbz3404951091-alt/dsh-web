@@ -428,21 +428,70 @@ describe('readPresetDefinition', () => {
   })
 })
 
-describe('optional orchestration rows', () => {
-  it('operator keeps workflow and ralph on hosts that still provide them', () => {
-    // Given a host with every optional package, When rows are reconciled,
+describe('host-supplied preset rows', () => {
+  it('operator keeps every row when the host supplies every package', () => {
+    // Given a host with every package, When rows are reconciled,
     // Then the complete composition survives.
     expect(omitUnavailablePresetRows(rows(), () => true)).toEqual(rows())
   })
 
-  it('operator omits workflow and ralph recursively after the host removes them', () => {
-    // Given a host without the optional orchestration packages, When rows are
-    // reconciled, Then their nested rows disappear without touching delegation.
-    const pruned = omitUnavailablePresetRows(rows(), () => false)
+  it('operator omits unavailable host packages recursively while keeping local modules', () => {
+    // Given a host without the optional orchestration packages and tool-cua,
+    // When rows are reconciled, Then those package rows disappear without
+    // touching available packages or local modules.
+    const absent = new Set([
+      '@deepseek-ai/dsh-workflow-ptc',
+      '@deepseek-ai/dsh-tool-workflow',
+      '@deepseek-ai/dsh-tool-ralph',
+      '@deepseek-ai/dsh-tool-cua',
+    ])
+    const pruned = omitUnavailablePresetRows(rows(), name => !absent.has(name))
     const serialized = JSON.stringify(pruned)
     expect(serialized).not.toContain('@deepseek-ai/dsh-workflow-ptc')
     expect(serialized).not.toContain('@deepseek-ai/dsh-tool-workflow')
     expect(serialized).not.toContain('@deepseek-ai/dsh-tool-ralph')
+    expect(serialized).not.toContain('@deepseek-ai/dsh-tool-cua')
     expect(serialized).toContain('@deepseek-ai/dsh-tool-subagent')
+    expect(serialized).toContain('file://')
+  })
+
+  it('operator omits a future unseen host package without editing the preset', () => {
+    // Given a preset row naming a package the host does not know, When rows
+    // are reconciled, Then the row is omitted instead of failing the mount,
+    // and non-package row names are never probed.
+    const given = readCompositionRows([
+      '- id: future-tool',
+      "  name: '@deepseek-ai/dsh-tool-future'",
+      '- id: local-module',
+      '  name: ./minimal-prompt.mjs',
+      '- id: group',
+      '  name: cordis:group',
+      '  group: true',
+      '  config:',
+      '    - id: nested-missing',
+      "      name: '@deepseek-ai/dsh-tool-nested-missing'",
+      '    - id: nested-ok',
+      "      name: '@deepseek-ai/dsh-persona'",
+      '- id: available-tool',
+      "  name: '@deepseek-ai/dsh-tool-bash'",
+    ].join('\n'), presetDir)
+    const asked: string[] = []
+    const pruned = omitUnavailablePresetRows(given, (name) => {
+      asked.push(name)
+      return name === '@deepseek-ai/dsh-persona' || name === '@deepseek-ai/dsh-tool-bash'
+    })
+    const serialized = JSON.stringify(pruned)
+    expect(serialized).not.toContain('dsh-tool-future')
+    expect(serialized).not.toContain('dsh-tool-nested-missing')
+    expect(serialized).toContain('dsh-persona')
+    expect(serialized).toContain('dsh-tool-bash')
+    expect(serialized).toContain('minimal-prompt.mjs')
+    expect(serialized).toContain('cordis:group')
+    expect(asked).toEqual([
+      '@deepseek-ai/dsh-tool-future',
+      '@deepseek-ai/dsh-tool-nested-missing',
+      '@deepseek-ai/dsh-persona',
+      '@deepseek-ai/dsh-tool-bash',
+    ])
   })
 })
